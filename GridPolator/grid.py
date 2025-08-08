@@ -14,6 +14,7 @@ from jax.scipy.interpolate import RegularGridInterpolator as JaxRegularGridInter
 from scipy.interpolate import RegularGridInterpolator as ScipyRegularGridInterpolator
 from astropy import units as u
 from tqdm.auto import tqdm
+from loguru import logger
 
 from .builtins import phoenix_vspec
 from .builtins import phoenix_st
@@ -191,6 +192,8 @@ class GridSpectra:
             return self._evaluate(self._interp, params, self._wl, wl)
         except ValueError as e:
             msg = 'Double check your native wl range. Remember that the `w2` is not included!'
+            e.add_note(msg)
+            raise e
 
     @classmethod
     def from_vspec(
@@ -201,7 +204,8 @@ class GridSpectra:
         teffs: List[int],
         impl_bin: str = 'rust',
         impl_interp: str = 'scipy',
-        fail_on_missing: bool = False
+        fail_on_missing: bool = False,
+        show_progress: bool = True
     ):
         """
         Load the default VSPEC PHOENIX grid.
@@ -223,18 +227,24 @@ class GridSpectra:
         fail_on_missing : bool, Optional
             Whether to raise an exception if the grid
             needs to be downloaded. Defaults to `False`.
+        show_progress : bool, Optional
+            Whether to show a progress bar. Defaults to `True`.
 
         """
         specs = []
         wl = None
         _np = {'scipy': np, 'jax': jnp}[impl_interp]
-        for teff in tqdm(teffs, desc='Loading Spectra', total=len(teffs)):
+        if show_progress:
+            iter = tqdm(teffs, desc='Loading Spectra', total=len(teffs))
+        else:
+            iter = teffs
+        for teff in iter:
             if not phoenix_vspec.is_downloaded(teff):
                 if fail_on_missing:
                     raise FileNotFoundError(
                         f'PHOENIX grid for {teff} not found. Set `fail_on_missing` to False to download.')
                 else:
-                    print(f'PHOENIX grid for {teff} not found. Downloading...')
+                    logger.info(f'PHOENIX grid for {teff} not found. Downloading...')
                     phoenix_vspec.download(teff)
             wave, flux = phoenix_vspec.read_phoenix(
                 teff, resolving_power, w1, w2, impl=impl_bin)
@@ -260,7 +270,8 @@ class GridSpectra:
         loggs: List[float],
         impl_bin: str = 'rust',
         impl_interp: str = 'scipy',
-        fail_on_missing: bool = False
+        fail_on_missing: bool = False,
+        show_progress: bool = True
     ):
         """
         Load the Grid of Phoenix models from STScI.
@@ -284,6 +295,8 @@ class GridSpectra:
         fail_on_missing : bool, Optional
             Whether to raise an exception if the grid
             needs to be downloaded. Defaults to false.
+        show_progress : bool, Optional
+            Whether to show a progress bar.
 
         """
         spec3d = []
@@ -292,19 +305,31 @@ class GridSpectra:
         metal_ax = _np.array(metalicities, dtype=float)
         logg_ax = _np.array(loggs, dtype=float)
 
-        for teff in tqdm(teffs, desc='Loading Teff Axis', total=len(teffs)):
+        if show_progress:
+            iter_teff = tqdm(teffs, desc='Loading Teff Axis', total=len(teffs))
+        else:
+            iter_teff = teffs
+        for teff in iter_teff:
             spec2d = []
-            for metal in tqdm(metalicities, desc='Loading Metallicity Axis', total=len(metalicities)):
+            if show_progress:
+                iter_metal = tqdm(metalicities, desc='Loading Metallicity Axis', total=len(metalicities))
+            else:
+                iter_metal = metalicities
+            for metal in iter_metal:
                 spec1d = []
                 if not phoenix_st.exists(teff, metal):
                     if fail_on_missing:
                         raise FileNotFoundError(
                             f'STScI PHOENIX grid value for {teff} {metal} not found. Set `fail_on_missing` to False to download.')
                     else:
-                        print(
+                        logger.info(
                             f'PHOENIX grid for {teff} {metal} not found. Downloading...')
                         phoenix_st.download(teff, metal)
-                for logg in tqdm(loggs, desc='Loading Logg Axis', total=len(loggs)):
+                if show_progress:
+                    iter_logg = tqdm(loggs, desc='Loading Logg Axis', total=len(loggs))
+                else:
+                    iter_logg = loggs
+                for logg in iter_logg:
                     wave, flux = phoenix_st.read(
                         teff, metal, logg, resolving_power, w1, w2, impl=impl_bin)
                     spec1d.append(flux.to_value(config.flux_unit))
