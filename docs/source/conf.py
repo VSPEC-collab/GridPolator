@@ -9,9 +9,9 @@
 import os
 
 project = 'GridPolator'
-copyright = '2023, VSPEC Collaboration'
+copyright = '2025, VSPEC Collaboration'
 author = 'Ashraf Dhahbi, Ted Johnson'
-release = '0.5.0'
+release = '0.5.1'
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
