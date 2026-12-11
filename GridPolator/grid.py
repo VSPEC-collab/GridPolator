@@ -18,8 +18,10 @@ from loguru import logger
 
 from .builtins import phoenix_vspec
 from .builtins import phoenix_st
+from .builtins import sphinx_i
 from .astropy_units import isclose
 from . import config
+from .binning import get_wavelengths, bin_spectra
 
 NDArray = Union[jnp.ndarray, np.ndarray]
 
@@ -341,3 +343,79 @@ class GridSpectra:
              ('metallicity', metal_ax),
              ('logg', logg_ax)])
         return cls(wave[:-1], params, _np.array(spec3d), impl=impl_interp)
+    @classmethod
+    def from_sphinx_i(
+        cls,
+        w1: Union[u.Quantity, type[None]],
+        w2: Union[u.Quantity, type[None]],
+        resolving_power: Union[float, type[None]],
+        teffs: List[float],
+        loggs: List[float],
+        logzs: List[float],
+        c_to_os: List[float],
+        impl_bin: str = 'rust',
+        impl_interp: str = 'scipy',
+        show_progress: bool = True
+    ):
+        should_clip = (w1 is not None) or (w2 is not None)
+        should_bin = resolving_power is not None
+        spec4d = []
+        _np = {'jax': jnp, 'scipy': np}[impl_interp]
+        teff_ax = _np.array(teffs, dtype=float)
+        logg_ax = _np.array(loggs, dtype=float)
+        logz_ax = _np.array(logzs, dtype=float)
+        c_to_o_ax = _np.array(c_to_os, dtype=float)
+        params = OrderedDict([
+            ('teff', teff_ax),
+            ('logg', logg_ax),
+            ('logz', logz_ax),
+            ('c_to_o', c_to_o_ax)
+        ])
+        wl_ax = None
+
+        iter_teff = tqdm(teffs, desc='Loading Teff Axis', total=len(teffs)) if show_progress else teffs
+        for teff in iter_teff:
+            spec3d = []
+            iter_logg = tqdm(loggs, desc='Loading Log(g) Axis', total=len(loggs)) if show_progress else loggs
+            for logg in iter_logg:
+                spec2d = []
+                iter_logz = tqdm(logzs, desc = 'Loading Log(Z) Azis', total = len(logzs)) if show_progress else logzs
+                for logz in iter_logz:
+                    spec1d = []
+                    iter_c_to_o = tqdm(c_to_os, desc = 'Loading C/O Axis', total = len(c_to_os)) if show_progress else c_to_os
+                    for c_to_o in iter_c_to_o:
+                        wl, flux = sphinx_i.read_spectrum(teff,logg,logz,c_to_o)
+                        wl = (wl * sphinx_i.WL_UNIT).to_value(config.wl_unit)
+                        flux = (flux * sphinx_i.FLUX_UNIT).to_value(config.flux_unit)
+                        if should_bin:
+                            _w1 = w1 if w1 is not None else wl[0]
+                            _w2 = w2 if w2 is not None else wl[-1]
+                            new_wl = get_wavelengths(
+                                resolving_power,_w1,_w2,impl=impl_bin
+                            )
+                            new_flux = bin_spectra(wl,flux,new_wl,impl=impl_bin)
+                            wl = new_wl
+                            flux = new_flux
+                        elif should_clip:
+                            _w1 = w1 if w1 is not None else wl[0]
+                            _w2 = w2 if w2 is not None else wl[-1]
+                            reg = (wl >= w1) & (wl <= w2)
+                            wl = wl[reg]
+                            flux = flux[reg]
+                        if wl_ax is None:
+                            wl_ax = wl.copy()
+                        else:
+                            if not np.all(wl==wl_ax):
+                                raise ValueError('Wavelength axes are not equal')
+                        spec1d.append(flux)
+                    spec2d.append(spec1d)
+                spec3d.append(spec2d)
+            spec4d.append(spec3d)
+        return cls(
+            wl_ax,
+            params,
+            _np.array(spec4d),
+            impl_interp
+        )
+                            
+                            

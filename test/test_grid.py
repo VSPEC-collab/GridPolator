@@ -192,6 +192,16 @@ def test_st_grid():
     assert isinstance(flux, jnp.ndarray)
     assert flux.shape == (1, 100)
 
+def test_sphinx_i():
+    grid = GridSpectra.from_sphinx_i(
+        1, 5, None, [2000,2100],[4.5,4.75], [0.0,0.5],[0.3,0.5],'rust','scipy',True
+    )
+    spec = grid.evaluate((
+        np.array([2050]),np.array([4.5]),np.array([0.0]),np.array([0.4])
+    ))
+    print(spec)
+
 
 if __name__ == '__main__':
-    pytest.main(args=[__file__])
+    test_sphinx_i()
+    # pytest.main(args=[__file__])
